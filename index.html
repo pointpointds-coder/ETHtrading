@@ -43,6 +43,7 @@ button:active { transform: scale(0.97); }
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+  transform: none;
 }
 .coin-btn { 
   background: #1a1a25;
@@ -124,9 +125,12 @@ button:disabled {
   display: inline-block;
   margin-right: 6px;
 }
-.dot-green { background: #0f0; box-shadow: 0 0 4px #0f0; }
+.dot-green { background: #0f0; box-shadow: 0 0 4px #0f0; animation: pulse 2s infinite; }
 .dot-red { background: #f00; }
-.dot-yellow { background: #ff0; }
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
 </style>
 </head>
 <body>
@@ -138,7 +142,7 @@ button:disabled {
 
 <div class="status-bar">
   <div>📡 状态: <span id="statusText"><span class="dot dot-red"></span>已停止</span></div>
-  <div>🔄 连接: <span id="connectionStatus">检测中...</span></div>
+  <div>🔌 后端: <span id="backendStatus">检测中...</span></div>
   <div>⏱ 最后更新: <span id="lastUpdate">--</span></div>
 </div>
 
@@ -190,15 +194,15 @@ button:disabled {
 <div id="log"></div>
 
 <script>
-// 获取后端 API 地址（自动适配当前域名）
-const API_BASE = window.location.origin;
-
+// 全局变量
 let monitorTimer = null;
 let isRunning = false;
 let currentCoin = "ETH-USDT";
 
-const $ = id => document.getElementById(id);
+// DOM 元素
+const $ = (id) => document.getElementById(id);
 
+// 日志函数
 function addLog(msg, isError = false) {
   const logDiv = $("log");
   if (!logDiv) return;
@@ -210,47 +214,67 @@ function addLog(msg, isError = false) {
   logDiv.scrollTop = logDiv.scrollHeight;
 }
 
+// 更新按钮状态
 function updateUIState() {
+  const startBtn = $("startBtn");
+  const stopBtn = $("stopBtn");
+  const statusText = $("statusText");
+  
   if (isRunning) {
-    $("statusText").innerHTML = '<span class="dot dot-green"></span>运行中';
-    $("startBtn").disabled = true;
-    $("stopBtn").disabled = false;
+    statusText.innerHTML = '<span class="dot dot-green"></span>运行中';
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
   } else {
-    $("statusText").innerHTML = '<span class="dot dot-red"></span>已停止';
-    $("startBtn").disabled = false;
-    $("stopBtn").disabled = true;
+    statusText.innerHTML = '<span class="dot dot-red"></span>已停止';
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
   }
 }
 
-// 测试连接
-async function testConnection() {
+// 测试后端连接
+async function testBackend() {
+  const backendStatus = $("backendStatus");
   try {
-    const response = await fetch(`${API_BASE}/health`);
-    if (response.ok) {
-      $("connectionStatus").innerHTML = "✅ 已连接";
-      addLog("✅ 服务器连接正常");
+    const response = await fetch('/health');
+    const data = await response.json();
+    if (response.ok && data.status === 'ok') {
+      backendStatus.innerHTML = "✅ 已连接";
+      backendStatus.style.color = "#0f0";
+      addLog("✅ 后端服务连接正常");
       return true;
+    } else {
+      throw new Error("响应异常");
     }
-  } catch (e) {
-    $("connectionStatus").innerHTML = "❌ 连接失败";
-    addLog("❌ 无法连接到服务器", true);
+  } catch (error) {
+    backendStatus.innerHTML = "❌ 连接失败";
+    backendStatus.style.color = "#f44";
+    addLog(`❌ 后端连接失败: ${error.message}`, true);
     return false;
   }
 }
 
+// API 请求函数
+async function apiRequest(endpoint) {
+  const response = await fetch(endpoint);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const data = await response.json();
+  if (data.code !== "0") {
+    throw new Error(data.msg || "API 返回错误");
+  }
+  return data;
+}
+
 // 获取 K 线数据
 async function fetchCandles(bar, limit) {
-  const response = await fetch(`${API_BASE}/api/v5/market/candles?instId=${currentCoin}&bar=${bar}&limit=${limit}`);
-  const data = await response.json();
-  if (data.code !== "0") throw new Error(data.msg);
+  const data = await apiRequest(`/api/v5/market/candles?instId=${currentCoin}&bar=${bar}&limit=${limit}`);
   return data.data;
 }
 
 // 获取价格
 async function fetchTicker() {
-  const response = await fetch(`${API_BASE}/api/v5/market/ticker?instId=${currentCoin}`);
-  const data = await response.json();
-  if (data.code !== "0") throw new Error(data.msg);
+  const data = await apiRequest(`/api/v5/market/ticker?instId=${currentCoin}`);
   return parseFloat(data.data[0].last);
 }
 
@@ -260,26 +284,28 @@ async function calculateSR() {
   const candles = await fetchCandles("5m", period);
   
   let high = 0, low = Infinity;
-  candles.forEach(c => {
+  for (const c of candles) {
     high = Math.max(high, parseFloat(c[2]));
     low = Math.min(low, parseFloat(c[3]));
-  });
+  }
   
   const price = await fetchTicker();
   return { price, sup: low, res: high };
 }
 
-// 计算趋势
+// 计算趋势 (SMA)
 async function calculateTrend() {
   const barMap = { "5": "5m", "15": "15m", "60": "1H", "240": "4H" };
   const bar = barMap[$("trendBar").value] || "1H";
   const period = parseInt($("smaPeriod").value) || 50;
   
   const candles = await fetchCandles(bar, period + 1);
-  if (candles.length < period) throw new Error("数据不足");
+  if (candles.length < period) throw new Error("K线数量不足");
   
   let sum = 0;
-  for (let i = 0; i < period; i++) sum += parseFloat(candles[i][4]);
+  for (let i = 0; i < period; i++) {
+    sum += parseFloat(candles[i][4]);
+  }
   const sma = sum / period;
   const lastClose = parseFloat(candles[0][4]);
   
@@ -304,7 +330,7 @@ async function calculateVolume() {
 async function calculateRSI() {
   const period = parseInt($("rsiPeriod").value) || 14;
   const candles = await fetchCandles("5m", period + 1);
-  if (candles.length < period + 1) throw new Error("数据不足");
+  if (candles.length < period + 1) throw new Error("K线数量不足");
   
   let gains = 0, losses = 0;
   for (let i = 0; i < period; i++) {
@@ -325,7 +351,10 @@ async function calculateRSI() {
 async function updateData() {
   if (!isRunning) return;
   
+  const startTime = Date.now();
+  
   try {
+    // 并行获取所有数据
     const [sr, trend, volume, rsi] = await Promise.all([
       calculateSR(),
       calculateTrend(),
@@ -339,6 +368,7 @@ async function updateData() {
     const isNearSupport = price <= sup + (price * 0.002);
     const isNearResistance = price >= res - (price * 0.002);
     
+    // 更新基础数据
     $("price").innerHTML = price.toFixed(2);
     $("sup").innerHTML = sup.toFixed(2);
     $("res").innerHTML = res.toFixed(2);
@@ -346,6 +376,7 @@ async function updateData() {
     $("rsi").innerHTML = rsi.toFixed(1);
     $("lastUpdate").innerHTML = new Date().toLocaleTimeString();
     
+    // 信号判断
     let buyPrice = null, sellPrice = null, signal = "", signalClass = "signal-wait";
     
     if (trend && isNearSupport && volume === "缩量" && rsi < overbought && rsi > oversold) {
@@ -372,6 +403,7 @@ async function updateData() {
       signal = trend ? "📈 上升趋势，等待回调买入" : "📉 下降趋势，等待反弹卖出";
     }
     
+    // 参考价位
     if (!buyPrice && !sellPrice) {
       buyPrice = sup;
       sellPrice = res;
@@ -383,35 +415,65 @@ async function updateData() {
     $("sig").innerHTML = signal;
     $("signalPanel").className = "panel " + signalClass;
     
-    addLog(`✅ ${currentCoin} ¥${price.toFixed(2)} | 趋势:${trend?"↑":"↓"} | RSI:${rsi.toFixed(1)}`);
+    const elapsed = Date.now() - startTime;
+    addLog(`✅ ${currentCoin} ¥${price.toFixed(2)} | 趋势:${trend?"↑":"↓"} | RSI:${rsi.toFixed(1)} | ${elapsed}ms`);
     
   } catch (error) {
     addLog(`❌ 数据获取失败: ${error.message}`, true);
+    $("signalPanel").className = "panel signal-wait";
+    $("sig").innerHTML = `⚠️ 获取数据失败: ${error.message}`;
   }
 }
 
-function startMonitor() {
-  if (isRunning) return;
-  addLog("▶ 启动监控...");
+// 启动监控
+async function startMonitor() {
+  if (isRunning) {
+    addLog("监控已在运行中");
+    return;
+  }
+  
+  // 先测试后端连接
+  const backendOk = await testBackend();
+  if (!backendOk) {
+    addLog("⚠️ 后端服务不可用，请检查服务是否启动", true);
+    return;
+  }
+  
+  addLog("▶ 启动实盘监控...");
   isRunning = true;
   updateUIState();
-  updateData();
+  
+  // 立即更新一次
+  await updateData();
+  
+  // 设置定时器（每10秒）
   monitorTimer = setInterval(updateData, 10000);
 }
 
+// 停止监控
 function stopMonitor() {
-  if (!isRunning) return;
+  if (!isRunning) {
+    addLog("监控未运行");
+    return;
+  }
+  
   if (monitorTimer) {
     clearInterval(monitorTimer);
     monitorTimer = null;
   }
+  
   isRunning = false;
   updateUIState();
   addLog("⏹ 监控已停止");
+  $("sig").innerHTML = "监控已停止";
+  $("signalPanel").className = "panel signal-wait";
 }
 
+// 切换币种
 function setCoin(coin) {
   currentCoin = coin;
+  
+  // 更新按钮样式
   document.querySelectorAll("[data-coin]").forEach(btn => {
     if (btn.getAttribute("data-coin") === coin) {
       btn.classList.add("active");
@@ -419,28 +481,34 @@ function setCoin(coin) {
       btn.classList.remove("active");
     }
   });
+  
   addLog(`🔄 切换币种: ${coin}`);
-  if (isRunning) updateData();
+  
+  // 如果正在运行，立即刷新
+  if (isRunning) {
+    updateData();
+  }
 }
 
-// 初始化
+// 页面初始化
 document.addEventListener("DOMContentLoaded", async () => {
-  addLog("🚀 OKX 实盘监控系统已加载");
+  addLog("🚀 OKX 实盘监控系统 v2.0 已加载");
+  addLog("💡 点击「启动监控」开始获取实时数据");
   
-  $("#startBtn").onclick = startMonitor;
-  $("#stopBtn").onclick = stopMonitor;
-  $("#btnBTC").onclick = () => setCoin("BTC-USDT");
-  $("#btnETH").onclick = () => setCoin("ETH-USDT");
-  $("#btnSOL").onclick = () => setCoin("SOL-USDT");
+  // 绑定按钮事件
+  $("startBtn").onclick = startMonitor;
+  $("stopBtn").onclick = stopMonitor;
+  $("btnBTC").onclick = () => setCoin("BTC-USDT");
+  $("btnETH").onclick = () => setCoin("ETH-USDT");
+  $("btnSOL").onclick = () => setCoin("SOL-USDT");
   
+  // 初始化按钮状态
   updateUIState();
   
-  const connected = await testConnection();
-  if (connected) {
-    addLog("✅ 服务器连接正常，点击启动监控获取数据");
-  } else {
-    addLog("⚠️ 请确保后端服务已启动", true);
-  }
+  // 测试后端连接
+  await testBackend();
+  
+  addLog("✅ 初始化完成，可以启动监控了");
 });
 </script>
 </body>
