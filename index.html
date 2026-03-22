@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<title>OKX 实盘信号监控</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: #0a0a10;
+  color: #e0e0e0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  padding: 15px;
+  padding-bottom: 80px;
+}
+input, select, button {
+  border-radius: 8px;
+  font-size: 14px;
+}
+input, select {
+  width: 100%;
+  margin: 6px 0;
+  padding: 10px;
+  background: #1a1a25;
+  border: 1px solid #333;
+  color: #fff;
+}
+button {
+  padding: 10px 14px;
+  margin: 5px 5px 5px 0;
+  background: #2c2c3a;
+  border: none;
+  color: #fff;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-weight: 500;
+}
+button:active { transform: scale(0.97); }
+.btn-start { background: #006622; }
+.btn-start:active { background: #008833; }
+.btn-stop { background: #662200; }
+.btn-stop:active { background: #883300; }
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.coin-btn { 
+  background: #1a1a25;
+  border: 1px solid #333;
+}
+.coin-btn.active { 
+  background: #006622;
+  border-color: #00aa44;
+}
+.panel {
+  margin: 8px 0;
+  padding: 10px;
+  background: #1a1a25;
+  border-radius: 8px;
+  font-size: 14px;
+}
+#log {
+  background: #111;
+  padding: 10px;
+  margin: 10px 0;
+  height: 180px;
+  overflow: auto;
+  font-size: 11px;
+  color: #aaa;
+  border-radius: 8px;
+  font-family: monospace;
+}
+#signalPanel {
+  font-size: 15px;
+  font-weight: bold;
+  text-align: center;
+  padding: 12px;
+  border-radius: 8px;
+}
+.signal-long { color: #0f0; background: #002200; border-left: 4px solid #0f0; }
+.signal-short { color: #f44; background: #220000; border-left: 4px solid #f44; }
+.signal-wait { color: #ffc800; background: #222200; border-left: 4px solid #ffc800; }
+.config-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.config-group label {
+  font-size: 12px;
+  background: #222;
+  padding: 4px 8px;
+  border-radius: 20px;
+}
+.config-group input, .config-group select {
+  width: auto;
+  flex: 1;
+  min-width: 70px;
+  margin: 0;
+}
+.warning {
+  background: #331100;
+  border-left: 4px solid #f90;
+  padding: 8px;
+  font-size: 12px;
+  margin: 8px 0;
+  border-radius: 4px;
+}
+.status-bar {
+  display: flex;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 8px;
+  background: #1a1a25;
+  border-radius: 8px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 6px;
+}
+.dot-green { background: #0f0; box-shadow: 0 0 4px #0f0; }
+.dot-red { background: #f00; }
+.dot-yellow { background: #ff0; }
+</style>
+</head>
+<body>
+
+<div class="warning">
+  📊 OKX 实盘数据监控 | 数据实时更新 | 云端部署版本<br>
+  🛡️ 仅提供指标参考，不构成投资建议 | 请自行决策
+</div>
+
+<div class="status-bar">
+  <div>📡 状态: <span id="statusText"><span class="dot dot-red"></span>已停止</span></div>
+  <div>🔄 连接: <span id="connectionStatus">检测中...</span></div>
+  <div>⏱ 最后更新: <span id="lastUpdate">--</span></div>
+</div>
+
+<div class="config-group">
+  <label>趋势周期</label>
+  <select id="trendBar">
+    <option value="5">5分钟</option>
+    <option value="15">15分钟</option>
+    <option value="60" selected>60分钟</option>
+    <option value="240">4小时</option>
+  </select>
+  <label>SMA周期</label>
+  <input type="number" id="smaPeriod" value="50" step="5" min="10" max="200">
+</div>
+
+<div class="config-group">
+  <label>支撑阻力周期</label>
+  <input type="number" id="srPeriod" value="20" step="5" min="10" max="100">
+  <label>量能倍数</label>
+  <input type="number" id="volMult" value="1.5" step="0.1" min="1.0" max="3.0">
+</div>
+
+<div class="config-group">
+  <label>RSI周期</label>
+  <input type="number" id="rsiPeriod" value="14" step="1" min="5" max="30">
+  <label>超买阈值</label>
+  <input type="number" id="overbought" value="70" step="5" min="50" max="90">
+  <label>超卖阈值</label>
+  <input type="number" id="oversold" value="30" step="5" min="10" max="50">
+</div>
+
+<div style="margin: 10px 0;">
+  <button id="startBtn" class="btn-start">▶ 启动监控</button>
+  <button id="stopBtn" class="btn-stop" disabled>⏹ 停止监控</button>
+</div>
+
+<div style="margin: 10px 0;">
+  <button id="btnBTC" data-coin="BTC-USDT" class="coin-btn">₿ BTC</button>
+  <button id="btnETH" data-coin="ETH-USDT" class="coin-btn active">Ξ ETH</button>
+  <button id="btnSOL" data-coin="SOL-USDT" class="coin-btn">◎ SOL</button>
+</div>
+
+<div class="panel">💰 实时价格：<span id="price" style="color:#fc0;font-weight:bold">--</span></div>
+<div class="panel">📉 支撑：<span id="sup" style="color:#0f0">--</span> | 📈 阻力：<span id="res" style="color:#f44">--</span></div>
+<div class="panel">📊 量能：<span id="vol">--</span> | RSI：<span id="rsi">--</span></div>
+<div class="panel">🎯 买入参考：<span id="buy" style="color:#0f0">--</span> | 卖出参考：<span id="sell" style="color:#f44">--</span></div>
+
+<div class="panel" id="signalPanel">📡 信号：<span id="sig">等待启动监控...</span></div>
+<div id="log"></div>
+
+<script>
+// 获取后端 API 地址（自动适配当前域名）
+const API_BASE = window.location.origin;
+
+let monitorTimer = null;
+let isRunning = false;
+let currentCoin = "ETH-USDT";
+
+const $ = id => document.getElementById(id);
+
+function addLog(msg, isError = false) {
+  const logDiv = $("log");
+  if (!logDiv) return;
+  const time = new Date().toLocaleTimeString();
+  const icon = isError ? "❌" : "📘";
+  logDiv.innerHTML += `[${time}] ${icon} ${msg}\n`;
+  const lines = logDiv.innerText.split('\n');
+  if (lines.length > 200) logDiv.innerHTML = lines.slice(-200).join('\n');
+  logDiv.scrollTop = logDiv.scrollHeight;
+}
+
+function updateUIState() {
+  if (isRunning) {
+    $("statusText").innerHTML = '<span class="dot dot-green"></span>运行中';
+    $("startBtn").disabled = true;
+    $("stopBtn").disabled = false;
+  } else {
+    $("statusText").innerHTML = '<span class="dot dot-red"></span>已停止';
+    $("startBtn").disabled = false;
+    $("stopBtn").disabled = true;
+  }
+}
+
+// 测试连接
+async function testConnection() {
+  try {
+    const response = await fetch(`${API_BASE}/health`);
+    if (response.ok) {
+      $("connectionStatus").innerHTML = "✅ 已连接";
+      addLog("✅ 服务器连接正常");
+      return true;
+    }
+  } catch (e) {
+    $("connectionStatus").innerHTML = "❌ 连接失败";
+    addLog("❌ 无法连接到服务器", true);
+    return false;
+  }
+}
+
+// 获取 K 线数据
+async function fetchCandles(bar, limit) {
+  const response = await fetch(`${API_BASE}/api/v5/market/candles?instId=${currentCoin}&bar=${bar}&limit=${limit}`);
+  const data = await response.json();
+  if (data.code !== "0") throw new Error(data.msg);
+  return data.data;
+}
+
+// 获取价格
+async function fetchTicker() {
+  const response = await fetch(`${API_BASE}/api/v5/market/ticker?instId=${currentCoin}`);
+  const data = await response.json();
+  if (data.code !== "0") throw new Error(data.msg);
+  return parseFloat(data.data[0].last);
+}
+
+// 计算支撑阻力
+async function calculateSR() {
+  const period = parseInt($("srPeriod").value) || 20;
+  const candles = await fetchCandles("5m", period);
+  
+  let high = 0, low = Infinity;
+  candles.forEach(c => {
+    high = Math.max(high, parseFloat(c[2]));
+    low = Math.min(low, parseFloat(c[3]));
+  });
+  
+  const price = await fetchTicker();
+  return { price, sup: low, res: high };
+}
+
+// 计算趋势
+async function calculateTrend() {
+  const barMap = { "5": "5m", "15": "15m", "60": "1H", "240": "4H" };
+  const bar = barMap[$("trendBar").value] || "1H";
+  const period = parseInt($("smaPeriod").value) || 50;
+  
+  const candles = await fetchCandles(bar, period + 1);
+  if (candles.length < period) throw new Error("数据不足");
+  
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += parseFloat(candles[i][4]);
+  const sma = sum / period;
+  const lastClose = parseFloat(candles[0][4]);
+  
+  return lastClose > sma;
+}
+
+// 计算量能
+async function calculateVolume() {
+  const mult = parseFloat($("volMult").value) || 1.5;
+  const candles = await fetchCandles("5m", 6);
+  const vols = candles.map(c => parseFloat(c[5]));
+  
+  const current = vols[0];
+  const avg = vols.slice(1).reduce((a, b) => a + b, 0) / 5;
+  
+  if (current > avg * mult) return "放量";
+  if (current < avg / mult) return "缩量";
+  return "平量";
+}
+
+// 计算 RSI
+async function calculateRSI() {
+  const period = parseInt($("rsiPeriod").value) || 14;
+  const candles = await fetchCandles("5m", period + 1);
+  if (candles.length < period + 1) throw new Error("数据不足");
+  
+  let gains = 0, losses = 0;
+  for (let i = 0; i < period; i++) {
+    const change = parseFloat(candles[i][4]) - parseFloat(candles[i + 1][4]);
+    if (change >= 0) gains += change;
+    else losses -= change;
+  }
+  
+  const avgGain = gains / period;
+  const avgLoss = losses / period;
+  if (avgLoss === 0) return 100;
+  
+  const rs = avgGain / avgLoss;
+  return 100 - (100 / (1 + rs));
+}
+
+// 主更新函数
+async function updateData() {
+  if (!isRunning) return;
+  
+  try {
+    const [sr, trend, volume, rsi] = await Promise.all([
+      calculateSR(),
+      calculateTrend(),
+      calculateVolume(),
+      calculateRSI()
+    ]);
+    
+    const { price, sup, res } = sr;
+    const overbought = parseInt($("overbought").value);
+    const oversold = parseInt($("oversold").value);
+    const isNearSupport = price <= sup + (price * 0.002);
+    const isNearResistance = price >= res - (price * 0.002);
+    
+    $("price").innerHTML = price.toFixed(2);
+    $("sup").innerHTML = sup.toFixed(2);
+    $("res").innerHTML = res.toFixed(2);
+    $("vol").innerHTML = volume;
+    $("rsi").innerHTML = rsi.toFixed(1);
+    $("lastUpdate").innerHTML = new Date().toLocaleTimeString();
+    
+    let buyPrice = null, sellPrice = null, signal = "", signalClass = "signal-wait";
+    
+    if (trend && isNearSupport && volume === "缩量" && rsi < overbought && rsi > oversold) {
+      buyPrice = sup;
+      signal = "✅ 做多信号：缩量回踩支撑，RSI健康";
+      signalClass = "signal-long";
+    } else if (trend && isNearResistance && volume === "放量" && rsi < overbought) {
+      buyPrice = res;
+      signal = "🚀 做多信号：放量突破阻力，RSI未超买";
+      signalClass = "signal-long";
+    } else if (!trend && isNearResistance && volume === "缩量" && rsi > oversold && rsi < overbought) {
+      sellPrice = res;
+      signal = "🔻 做空信号：缩量反弹遇阻，RSI未超卖";
+      signalClass = "signal-short";
+    } else if (!trend && isNearSupport && volume === "放量" && rsi > oversold) {
+      sellPrice = sup;
+      signal = "💥 做空信号：放量跌破支撑，RSI未超卖";
+      signalClass = "signal-short";
+    } else if (rsi >= overbought) {
+      signal = `⚠️ RSI超买 (${rsi.toFixed(1)})，谨慎追多`;
+    } else if (rsi <= oversold) {
+      signal = `⚠️ RSI超卖 (${rsi.toFixed(1)})，谨慎追空`;
+    } else {
+      signal = trend ? "📈 上升趋势，等待回调买入" : "📉 下降趋势，等待反弹卖出";
+    }
+    
+    if (!buyPrice && !sellPrice) {
+      buyPrice = sup;
+      sellPrice = res;
+      signal += ` | 参考：支撑 ${buyPrice.toFixed(2)} / 阻力 ${sellPrice.toFixed(2)}`;
+    }
+    
+    $("buy").innerHTML = buyPrice ? buyPrice.toFixed(2) : "--";
+    $("sell").innerHTML = sellPrice ? sellPrice.toFixed(2) : "--";
+    $("sig").innerHTML = signal;
+    $("signalPanel").className = "panel " + signalClass;
+    
+    addLog(`✅ ${currentCoin} ¥${price.toFixed(2)} | 趋势:${trend?"↑":"↓"} | RSI:${rsi.toFixed(1)}`);
+    
+  } catch (error) {
+    addLog(`❌ 数据获取失败: ${error.message}`, true);
+  }
+}
+
+function startMonitor() {
+  if (isRunning) return;
+  addLog("▶ 启动监控...");
+  isRunning = true;
+  updateUIState();
+  updateData();
+  monitorTimer = setInterval(updateData, 10000);
+}
+
+function stopMonitor() {
+  if (!isRunning) return;
+  if (monitorTimer) {
+    clearInterval(monitorTimer);
+    monitorTimer = null;
+  }
+  isRunning = false;
+  updateUIState();
+  addLog("⏹ 监控已停止");
+}
+
+function setCoin(coin) {
+  currentCoin = coin;
+  document.querySelectorAll("[data-coin]").forEach(btn => {
+    if (btn.getAttribute("data-coin") === coin) {
+      btn.classList.add("active");
+    } else {
+      btn.classList.remove("active");
+    }
+  });
+  addLog(`🔄 切换币种: ${coin}`);
+  if (isRunning) updateData();
+}
+
+// 初始化
+document.addEventListener("DOMContentLoaded", async () => {
+  addLog("🚀 OKX 实盘监控系统已加载");
+  
+  $("#startBtn").onclick = startMonitor;
+  $("#stopBtn").onclick = stopMonitor;
+  $("#btnBTC").onclick = () => setCoin("BTC-USDT");
+  $("#btnETH").onclick = () => setCoin("ETH-USDT");
+  $("#btnSOL").onclick = () => setCoin("SOL-USDT");
+  
+  updateUIState();
+  
+  const connected = await testConnection();
+  if (connected) {
+    addLog("✅ 服务器连接正常，点击启动监控获取数据");
+  } else {
+    addLog("⚠️ 请确保后端服务已启动", true);
+  }
+});
+</script>
+</body>
+</html>
